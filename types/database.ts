@@ -361,6 +361,30 @@ export type Database = {
         Args: { p_expense_id: string };
         Returns: string;
       };
+      submit_settlement_payment: {
+        Args: {
+          p_room_id: string;
+          p_cycle_id: string;
+          p_from_user_id: string;
+          p_to_user_id: string;
+          p_amount: string;
+          p_payment_date?: string;
+          p_note?: string | null;
+        };
+        Returns: string;
+      };
+      confirm_settlement_payment: {
+        Args: { p_payment_id: string };
+        Returns: string;
+      };
+      reject_settlement_payment: {
+        Args: { p_payment_id: string };
+        Returns: string;
+      };
+      cycle_member_remaining: {
+        Args: { p_cycle_id: string; p_user_id: string };
+        Returns: number;
+      };
       get_invitation_preview: {
         Args: { p_token: string };
         Returns: InvitationPreview[];

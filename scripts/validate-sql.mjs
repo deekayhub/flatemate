@@ -1123,5 +1123,396 @@ assert(
   "an expense can be soft-deleted after its payer leaves the room",
 );
 
+// Phase 7: manual settlements ------------------------------------------------
+
+const clock = await db.query(`
+  select
+    current_date::text as today,
+    date_trunc('month', current_date)::date::text as start_date,
+    (date_trunc('month', current_date) + interval '1 month - 1 day')::date::text as end_date,
+    (current_date + 1)::text as tomorrow
+`);
+const today = clock.rows[0].today;
+const monthStart = clock.rows[0].start_date;
+const monthEnd = clock.rows[0].end_date;
+const tomorrow = clock.rows[0].tomorrow;
+
+const settleRoomCreated = await as(OWNER, () =>
+  db.query(
+    "select public.create_room($1, $2, $3, $4, $5, $6) as room_id",
+    [
+      "Settlement Flat",
+      "Settlement flow coverage",
+      2,
+      "Settlement Cycle",
+      monthStart,
+      monthEnd,
+    ],
+  ),
+);
+const settleRoomId = settleRoomCreated.rows[0].room_id;
+assert(Boolean(settleRoomId), "a room can be created for settlement coverage");
+
+const settleCycle = await db.query(
+  "select id from public.expense_cycles where room_id = $1 and status = 'active'",
+  [settleRoomId],
+);
+const settleCycleId = settleCycle.rows[0].id;
+
+const settleToken = "flatmate-settlement-invitation-token-0001";
+const settleHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [settleToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at)
+     values ($1, $2, $3, now() + interval '1 day')`,
+    [settleRoomId, settleHash.rows[0].hash, OWNER],
+  ),
+);
+await as(MEMBER, () =>
+  db.query("select public.accept_invitation($1)", [settleToken]),
+);
+
+const settleExpense = await as(OWNER, () =>
+  db.query(
+    `select public.create_expense(
+       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+     ) as id`,
+    [
+      settleRoomId,
+      "Shared rent",
+      "100.00",
+      category.rows[0].id,
+      OWNER,
+      today,
+      "equal",
+      null,
+      JSON.stringify([{ user_id: OWNER }, { user_id: MEMBER }]),
+    ],
+  ),
+);
+assert(
+  Boolean(settleExpense.rows[0].id),
+  "an expense creates a settlement balance to cover",
+);
+
+async function memberRemainingPaise(cycleId, userId) {
+  const result = await db.query(
+    "select public.cycle_member_remaining($1, $2) as amount",
+    [cycleId, userId],
+  );
+
+  return paise(result.rows[0].amount);
+}
+
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 5000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -5000,
+  "cycle_member_remaining matches the expense and split ledger",
+);
+
+function submitSettlementAs(
+  userId,
+  {
+    room = settleRoomId,
+    cycle = settleCycleId,
+    from = userId,
+    to,
+    amount = "10.00",
+    date = today,
+    note = null,
+  } = {},
+) {
+  return as(userId, () =>
+    db.query(
+      `select public.submit_settlement_payment(
+         $1, $2, $3, $4, $5, $6, $7
+       ) as payment_id`,
+      [room, cycle, from, to, amount, date, note],
+    ),
+  );
+}
+
+function confirmSettlementAs(userId, paymentId) {
+  return as(userId, () =>
+    db.query("select public.confirm_settlement_payment($1) as payment_id", [
+      paymentId,
+    ]),
+  );
+}
+
+function rejectSettlementAs(userId, paymentId) {
+  return as(userId, () =>
+    db.query("select public.reject_settlement_payment($1) as payment_id", [
+      paymentId,
+    ]),
+  );
+}
+
+await expectError(
+  submitSettlementAs(MEMBER, { from: OWNER, to: MEMBER }),
+  "only the intended payer can submit a settlement payment",
+);
+
+await expectError(
+  submitSettlementAs(THIRD, { from: THIRD, to: OWNER }),
+  "non-members cannot submit settlement payments",
+);
+
+await expectError(
+  submitSettlementAs(MEMBER, { to: OWNER, date: tomorrow }),
+  "a settlement payment date cannot be in the future",
+);
+
+await expectError(
+  submitSettlementAs(MEMBER, { to: OWNER, amount: "60.00" }),
+  "a settlement payment cannot exceed the outstanding balance",
+);
+
+await expectError(
+  submitSettlementAs(MEMBER, { to: OWNER, amount: "10.001" }),
+  "settlement amounts with more than two decimal places are rejected",
+);
+
+const firstPayment = await submitSettlementAs(MEMBER, {
+  to: OWNER,
+  amount: "20.00",
+  note: "UPI transfer",
+});
+const firstPaymentId = firstPayment.rows[0].payment_id;
+const firstPaymentRow = await db.query(
+  `select p.status, p.submitted_by, p.note, s.suggested_amount, s.status as settlement_status
+   from public.settlement_payments p
+   join public.settlements s on s.id = p.settlement_id
+   where p.id = $1`,
+  [firstPaymentId],
+);
+assert(
+  firstPaymentRow.rows[0].status === "submitted" &&
+    firstPaymentRow.rows[0].submitted_by === MEMBER &&
+    firstPaymentRow.rows[0].note === "UPI transfer" &&
+    paise(firstPaymentRow.rows[0].suggested_amount) === 5000 &&
+    firstPaymentRow.rows[0].settlement_status === "open",
+  "the payer can submit a partial settlement payment",
+);
+
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 5000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -5000,
+  "a submitted payment does not change confirmed balances",
+);
+
+await expectError(
+  submitSettlementAs(MEMBER, { to: OWNER, amount: "40.00" }),
+  "pending payments count towards the settlement limit",
+);
+
+await expectError(
+  confirmSettlementAs(MEMBER, firstPaymentId),
+  "the payer cannot confirm their own settlement payment",
+);
+
+const firstConfirmed = await confirmSettlementAs(OWNER, firstPaymentId);
+assert(
+  firstConfirmed.rows[0].payment_id === firstPaymentId,
+  "the intended receiver can confirm a settlement payment",
+);
+
+const firstConfirmedRow = await db.query(
+  "select status, confirmed_by, confirmed_at from public.settlement_payments where id = $1",
+  [firstPaymentId],
+);
+assert(
+  firstConfirmedRow.rows[0].status === "confirmed" &&
+    firstConfirmedRow.rows[0].confirmed_by === OWNER &&
+    firstConfirmedRow.rows[0].confirmed_at !== null,
+  "confirmation records the receiver and timestamp",
+);
+
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 3000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -3000,
+  "confirmation reduces both sides by the payment amount exactly once",
+);
+
+const confirmedAt = firstConfirmedRow.rows[0].confirmed_at;
+const repeatedConfirm = await confirmSettlementAs(OWNER, firstPaymentId);
+assert(
+  repeatedConfirm.rows[0].payment_id === firstPaymentId &&
+    (await memberRemainingPaise(settleCycleId, OWNER)) === 3000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -3000,
+  "confirming the same payment again is idempotent",
+);
+
+const repeatedRow = await db.query(
+  "select confirmed_at from public.settlement_payments where id = $1",
+  [firstPaymentId],
+);
+assert(
+  String(repeatedRow.rows[0].confirmed_at) === String(confirmedAt),
+  "idempotent confirmation keeps the original confirmation timestamp",
+);
+
+await expectError(
+  rejectSettlementAs(OWNER, firstPaymentId),
+  "a confirmed payment cannot be rejected",
+);
+
+const secondPayment = await submitSettlementAs(MEMBER, {
+  to: OWNER,
+  amount: "10.00",
+});
+const secondPaymentId = secondPayment.rows[0].payment_id;
+await confirmSettlementAs(OWNER, secondPaymentId);
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 2000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -2000,
+  "partial payments accumulate against the same settlement",
+);
+
+const rejectedPayment = await submitSettlementAs(MEMBER, {
+  to: OWNER,
+  amount: "5.00",
+  note: "Not received",
+});
+const rejectedPaymentId = rejectedPayment.rows[0].payment_id;
+await rejectSettlementAs(OWNER, rejectedPaymentId);
+
+const rejectedRow = await db.query(
+  "select status, confirmed_by, confirmed_at from public.settlement_payments where id = $1",
+  [rejectedPaymentId],
+);
+assert(
+  rejectedRow.rows[0].status === "rejected" &&
+    rejectedRow.rows[0].confirmed_by === OWNER &&
+    rejectedRow.rows[0].confirmed_at !== null,
+  "the receiver can reject a payment and the decision is recorded",
+);
+
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 2000 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === -2000,
+  "a rejected payment does not change balances",
+);
+
+const pendingPayment = await submitSettlementAs(MEMBER, {
+  to: OWNER,
+  amount: "5.00",
+});
+const pendingPaymentId = pendingPayment.rows[0].payment_id;
+
+await expectError(
+  rejectSettlementAs(MEMBER, pendingPaymentId),
+  "the payer cannot reject their own settlement payment",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.close_expense_cycle($1)", [settleCycleId]),
+  ),
+  "a cycle with a pending settlement payment cannot close",
+);
+
+await rejectSettlementAs(OWNER, pendingPaymentId);
+
+const settledCycleClosed = await as(OWNER, () =>
+  db.query("select public.close_expense_cycle($1) as room_id", [
+    settleCycleId,
+  ]),
+);
+assert(
+  settledCycleClosed.rows[0].room_id === settleRoomId,
+  "a cycle can close once no settlement payment is pending",
+);
+
+const closedCyclePayment = await submitSettlementAs(MEMBER, {
+  to: OWNER,
+  amount: "20.00",
+  note: "Settled after cycle close",
+});
+const closedCyclePaymentId = closedCyclePayment.rows[0].payment_id;
+assert(
+  Boolean(closedCyclePaymentId),
+  "outstanding balances in a closed cycle can still be settled",
+);
+
+await confirmSettlementAs(OWNER, closedCyclePaymentId);
+assert(
+  (await memberRemainingPaise(settleCycleId, OWNER)) === 0 &&
+    (await memberRemainingPaise(settleCycleId, MEMBER)) === 0,
+  "a final confirmed payment clears both member balances",
+);
+
+const completedSettlement = await db.query(
+  "select id, status from public.settlements where cycle_id = $1 and from_user_id = $2 and to_user_id = $3",
+  [settleCycleId, MEMBER, OWNER],
+);
+assert(
+  completedSettlement.rows[0].status === "completed",
+  "a fully paid settlement is marked completed",
+);
+
+await expectError(
+  submitSettlementAs(MEMBER, { to: OWNER, amount: "1.00" }),
+  "a settled member cannot overpay a completed balance",
+);
+
+const paymentHistory = await db.query(
+  `select p.status, count(*)::int as count
+   from public.settlement_payments p
+   join public.settlements s on s.id = p.settlement_id
+   where s.cycle_id = $1
+   group by p.status
+   order by p.status`,
+  [settleCycleId],
+);
+const historyByStatus = new Map(
+  paymentHistory.rows.map((row) => [row.status, row.count]),
+);
+assert(
+  historyByStatus.get("confirmed") === 3 &&
+    historyByStatus.get("rejected") === 2,
+  "confirmed and rejected settlement history is preserved",
+);
+
+const completedSettlementId = completedSettlement.rows[0].id;
+
+await expectError(
+  as(MEMBER, () =>
+    db.query(
+      `insert into public.settlement_payments
+         (settlement_id, submitted_by, amount, status)
+       values ($1, $2, 1.00, 'submitted')`,
+      [completedSettlementId, MEMBER],
+    ),
+  ),
+  "settlement payments cannot be inserted directly through the API",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "update public.settlement_payments set amount = 1.00 where id = $1",
+      [closedCyclePaymentId],
+    ),
+  ),
+  "settlement payments cannot be updated directly through the API",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      `insert into public.settlements
+         (room_id, cycle_id, from_user_id, to_user_id, suggested_amount, status)
+       values ($1, $2, $3, $4, 1.00, 'open')`,
+      [settleRoomId, settleCycleId, MEMBER, OWNER],
+    ),
+  ),
+  "settlements cannot be inserted directly through the API",
+);
+
 await db.close();
 console.log("\nAll database checks passed.");

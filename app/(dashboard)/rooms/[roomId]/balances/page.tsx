@@ -331,6 +331,7 @@ async function BalancesContent({
           snapshot={session}
           selectedCycle={selectedCycle}
           memberById={memberById}
+          roomId={room.id}
         />
       </div>
     </>
@@ -676,10 +677,12 @@ function SuggestedTransfers({
   snapshot,
   selectedCycle,
   memberById,
+  roomId,
 }: {
   snapshot: CycleBalanceSnapshot;
   selectedCycle: ExpenseCycle;
   memberById: Map<string, RoomMemberWithProfile>;
+  roomId: string;
 }) {
   const { suggestions } = snapshot.balances;
 
@@ -736,15 +739,22 @@ function SuggestedTransfers({
 
             {selectedCycle.status === "active" ? (
               <p className="text-xs text-muted-foreground">
-                Payment submission and confirmation arrive with settlements. In
-                the meantime, use this list to settle up outside the app.
+                Record a full or partial payment from the Settlements page.
+                Suggestions do not move money on their own.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                This cycle is closed. Its balances are final unless a later
-                settlement records a confirmed payment.
+                This cycle is closed, but its outstanding balances can still be
+                settled. Record a payment from the Settlements page.
               </p>
             )}
+
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/rooms/${roomId}/settlements?cycle=${selectedCycle.id}`}>
+                <Wallet aria-hidden />
+                Go to settlements
+              </Link>
+            </Button>
           </div>
         )}
       </CardContent>

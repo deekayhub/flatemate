@@ -19,7 +19,7 @@ The product and design specifications live in the `docs` folder:
 - **Expense cycles** — custom date ranges, one active cycle per room, read-only closed cycles.
 - **Expenses** — add, edit, delete, filter and search; equal and custom splits with exact paise rounding.
 - **Balances** — total paid, share, net balance, and member-wise summaries that always sum to zero.
-- **Settlements** — deterministic suggested transfers plus a manual submit → confirm/reject workflow.
+- **Settlements** — deterministic suggested transfers plus a manual submit → confirm/reject workflow, with confirmed-only balances and idempotent confirmation.
 - **Dashboard** — cycle summary cards, recent expenses, member balances, and category breakdown.
 - **Real-time updates** — room members see expense and settlement changes without refreshing.
 
@@ -91,6 +91,7 @@ Or paste each migration file into the Supabase SQL editor in filename order. The
 - row-level security for every private table
 - `create_room`, `accept_invitation`, `get_invitation_preview`, `create_expense_cycle` and `close_expense_cycle` functions
 - `create_expense`, `update_expense` and `delete_expense` functions that validate input and write the expense and its splits atomically, with exact paise rounding
+- `submit_settlement_payment`, `confirm_settlement_payment` and `reject_settlement_payment` functions that keep submitted-vs-confirmed settlement state, prevent overpayment, and make confirmation idempotent
 - the default expense categories
 
 In Supabase Auth, set the Site URL to your local or production origin and add these redirect URLs:
@@ -107,6 +108,10 @@ Replace the origin with your production domain when deploying. `npm run test:db`
 Balances are derived from authoritative database rows on every request — never from browser state or a stored total. `lib/balances/engine.ts` converts amounts to integer paise once, then aggregates each member's paid total, expense share, opening balance, and confirmed settlement payments. `paid - share` produces a net position; the engine asserts the room-wide total is zero and derives deterministic suggested transfers with a greedy debtor-to-creditor match.
 
 Only confirmed settlement payments affect balances. Submitted or rejected payments never do. Suggested transfers are read-only and do not move money by themselves. Run `npm run test:unit` to exercise rounding, payer-excluded splits, carry-forward, confirmed settlements, zero-sum guarantees, and tie-breaking.
+
+### Settlements
+
+The Settlements page turns cycle suggestions into a manual submit → confirm/reject workflow. Only the intended payer can record a payment and only the intended receiver can confirm or reject it. Submitting a payment creates a pending record and does not change balances; confirming writes the effect through a locked, idempotent database function so the same confirmation cannot be applied twice. Partial payments are allowed, but the system rejects overpayments, duplicate pending submissions, and direct table writes. Rejected payments remain in history so the payer can record a new payment.
 
 ## Project Structure
 

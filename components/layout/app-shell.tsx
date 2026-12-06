@@ -68,8 +68,8 @@ function buildNavigation(activeRoom: RoomOption | undefined): NavItem[] {
       label: "Settlements",
       href: roomPath(id, "/settlements"),
       icon: Wallet,
-      ready: false,
-      phaseNote: "Coming in the settlements phase",
+      ready: hasRoom,
+      phaseNote: "Create or join a room first",
     },
     {
       label: "Members",
