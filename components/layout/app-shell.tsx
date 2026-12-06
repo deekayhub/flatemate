@@ -61,8 +61,8 @@ function buildNavigation(activeRoom: RoomOption | undefined): NavItem[] {
       label: "Balances",
       href: roomPath(id, "/balances"),
       icon: Scale,
-      ready: false,
-      phaseNote: "Coming in the balances phase",
+      ready: hasRoom,
+      phaseNote: "Create or join a room first",
     },
     {
       label: "Settlements",

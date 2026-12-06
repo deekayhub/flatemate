@@ -60,6 +60,7 @@ Other scripts:
 npm run build   # production build
 npm run start   # run the production build
 npm run lint    # lint the codebase
+npm run test:unit # test the paise balance engine
 npm run test:db # apply migrations to an in-memory Postgres and test RLS
 ```
 
@@ -101,13 +102,19 @@ http://localhost:3000/auth/callback
 
 Replace the origin with your production domain when deploying. `npm run test:db` exercises the migrations and RLS against an in-memory Postgres instance and is a fast check before pushing.
 
+### Balance Calculation
+
+Balances are derived from authoritative database rows on every request — never from browser state or a stored total. `lib/balances/engine.ts` converts amounts to integer paise once, then aggregates each member's paid total, expense share, opening balance, and confirmed settlement payments. `paid - share` produces a net position; the engine asserts the room-wide total is zero and derives deterministic suggested transfers with a greedy debtor-to-creditor match.
+
+Only confirmed settlement payments affect balances. Submitted or rejected payments never do. Suggested transfers are read-only and do not move money by themselves. Run `npm run test:unit` to exercise rounding, payer-excluded splits, carry-forward, confirmed settlements, zero-sum guarantees, and tie-breaking.
+
 ## Project Structure
 
 ```text
 flatmate/
 ├── app/                  # Next.js App Router pages and layouts
 │   ├── (auth)/           # Login, register, password reset
-│   ├── (dashboard)/      # Protected room shell, rooms, cycles, expenses, members
+│   ├── (dashboard)/      # Protected room shell, rooms, cycles, expenses, balances, members
 │   ├── auth/             # Supabase confirm/callback route handlers
 │   └── invite/[token]/   # Public invitation preview and acceptance
 ├── components/           # UI primitives, auth, layout and room components
