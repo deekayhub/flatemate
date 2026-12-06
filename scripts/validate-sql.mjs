@@ -149,6 +149,60 @@ assert(
   "an invalid invitation token returns no preview",
 );
 
+const expiredToken = "flatmate-test-invitation-expired-0002";
+const expiredHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [expiredToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at)
+     values ($1, $2, $3, now() - interval '1 day')`,
+    [roomId, expiredHash.rows[0].hash, OWNER],
+  ),
+);
+const expiredPreview = await preview(expiredToken);
+assert(
+  expiredPreview.rows.length === 1 &&
+    expiredPreview.rows[0].status === "expired" &&
+    expiredPreview.rows[0].accepting === false,
+  "preview marks an expired invitation as expired",
+);
+await expectError(
+  as(THIRD, () =>
+    db.query("select public.accept_invitation($1)", [expiredToken]),
+  ),
+  "an expired invitation is rejected",
+);
+
+const revokedToken = "flatmate-test-invitation-revoked-0004";
+const revokedHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [revokedToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at, status)
+     values ($1, $2, $3, now() + interval '1 day', 'revoked')`,
+    [roomId, revokedHash.rows[0].hash, OWNER],
+  ),
+);
+const revokedPreview = await preview(revokedToken);
+assert(
+  revokedPreview.rows.length === 1 &&
+    revokedPreview.rows[0].status === "revoked" &&
+    revokedPreview.rows[0].accepting === false,
+  "preview marks a revoked invitation as revoked",
+);
+await expectError(
+  as(NONMEMBER, () =>
+    db.query("select public.accept_invitation($1)", [revokedToken]),
+  ),
+  "a revoked invitation is rejected",
+);
+
 const joined = await as(MEMBER, () =>
   db.query("select public.accept_invitation($1) as room_id", [token]),
 );
@@ -516,6 +570,33 @@ const thirdJoined = await as(THIRD, () =>
 assert(
   thirdJoined.rows[0].room_id === roomId,
   "a third flatmate can join for split coverage",
+);
+
+const fullToken = "flatmate-test-invitation-full-0005";
+const fullHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [fullToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at)
+     values ($1, $2, $3, now() + interval '1 day')`,
+    [roomId, fullHash.rows[0].hash, OWNER],
+  ),
+);
+await expectError(
+  as(NONMEMBER, () =>
+    db.query("select public.accept_invitation($1)", [fullToken]),
+  ),
+  "room capacity is enforced when the room is full",
+);
+const fullPreview = await preview(fullToken);
+assert(
+  fullPreview.rows.length === 1 &&
+    fullPreview.rows[0].member_count === 3 &&
+    fullPreview.rows[0].accepting === false,
+  "preview stops accepting invitations when the room is full",
 );
 
 function createExpenseAs(

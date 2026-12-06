@@ -10,6 +10,8 @@ The product and design specifications live in the `docs` folder:
 
 - **[Product Requirements Document (PRD)](./docs/PRD.md)** — goals, scope, roles and permissions, functional requirements, database schema, RLS rules, routes, API design, and the phased implementation plan.
 - **[Design System & UI/UX Guidelines](./docs/DESIGN.md)** — visual direction, color and typography tokens, component standards, screen-by-screen requirements, responsive behavior, accessibility, and wireframes.
+- **[Deployment and Operations](./docs/DEPLOYMENT.md)** — production environment variables, Supabase Auth URLs, Vercel setup, smoke tests, and backup/export.
+- **[QA Checklist](./docs/QA.md)** — automated coverage, manual acceptance checklist, responsive and realtime audits, and known limitations.
 
 ## Features (MVP)
 
@@ -62,6 +64,7 @@ npm run start   # run the production build
 npm run lint    # lint the codebase
 npm run test:unit # test the paise balance engine
 npm run test:db # apply migrations to an in-memory Postgres and test RLS
+npm run test:smoke # hit public routes on a running server
 ```
 
 ### Environment Variables
@@ -74,7 +77,10 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-or-publishable-key>
 # NEXT_PUBLIC_SITE_URL=https://your-domain.example
 ```
 
-Never put a Supabase service-role/secret key in a `NEXT_PUBLIC_` variable. See [PRD §15](./docs/PRD.md#15-environment-variables) for details.
+`NEXT_PUBLIC_SITE_URL` should be set to the canonical public origin in
+production so Supabase email links never point at a preview or proxy URL.
+
+Never put a Supabase service-role/secret key in a `NEXT_PUBLIC_` variable. See [PRD §15](./docs/PRD.md#15-environment-variables) and [Deployment](./docs/DEPLOYMENT.md) for details.
 
 ### Database Setup
 
@@ -102,6 +108,14 @@ http://localhost:3000/auth/callback
 ```
 
 Replace the origin with your production domain when deploying. `npm run test:db` exercises the migrations and RLS against an in-memory Postgres instance and is a fast check before pushing.
+
+### Deployment
+
+The production setup, Supabase Auth URL configuration, Vercel environment variables, smoke tests, and backup/export procedure are documented in [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md). The full QA checklist lives in [docs/QA.md](./docs/QA.md). After each deployment, run:
+
+```bash
+npm run test:smoke -- https://your-domain.example
+```
 
 ### Balance Calculation
 
