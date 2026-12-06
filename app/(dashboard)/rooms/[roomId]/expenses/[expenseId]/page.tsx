@@ -137,7 +137,7 @@ async function ExpenseDetailContent({
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card>
-            <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
               <div className="min-w-0 space-y-1.5">
                 <CardTitle className="flex items-center gap-2">
                   <ReceiptText

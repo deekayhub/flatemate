@@ -201,7 +201,7 @@ async function RoomOverview({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
             <div className="space-y-1.5">
               <CardTitle>Recent expenses</CardTitle>
               <CardDescription>
@@ -598,7 +598,7 @@ function MemberSummaryCard({
 
   return (
     <Card>
-      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
           <CardTitle className="flex items-center gap-2">
             <Users className="size-4 text-muted-foreground" aria-hidden />

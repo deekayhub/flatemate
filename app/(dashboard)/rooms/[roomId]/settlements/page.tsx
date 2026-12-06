@@ -224,7 +224,7 @@ async function SettlementsContent({
       />
 
       <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">
               <HandCoins className="size-4 text-muted-foreground" aria-hidden />
