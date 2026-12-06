@@ -226,8 +226,13 @@ begin
     );
 
     if p_amount > v_max then
-      raise exception 'This settlement already has payments awaiting confirmation'
-        using errcode = '22023';
+      if v_pending > 0 then
+        raise exception 'This settlement already has payments awaiting confirmation'
+          using errcode = '22023';
+      else
+        raise exception 'Payment amount cannot exceed the remaining settlement amount'
+          using errcode = '22023';
+      end if;
     end if;
   else
     if v_max <= 0 then

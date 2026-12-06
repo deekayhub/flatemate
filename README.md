@@ -119,7 +119,7 @@ The Settlements page turns cycle suggestions into a manual submit → confirm/re
 flatmate/
 ├── app/                  # Next.js App Router pages and layouts
 │   ├── (auth)/           # Login, register, password reset
-│   ├── (dashboard)/      # Protected room shell, rooms, cycles, expenses, balances, members
+│   ├── (dashboard)/      # Protected room shell, rooms, cycles, expenses, balances, settlements, members
 │   ├── auth/             # Supabase confirm/callback route handlers
 │   └── invite/[token]/   # Public invitation preview and acceptance
 ├── components/           # UI primitives, auth, layout and room components

@@ -43,7 +43,7 @@ function friendlyExpenseError(message: string) {
     return "Closed cycles are read-only, so this expense can no longer be changed.";
   }
   if (normalized.includes("confirmed settlement")) {
-    return "Confirmed settlements make this expense read-only. Use an adjustment workflow once settlements are available.";
+    return "Confirmed settlements make this expense read-only so balances stay consistent.";
   }
   if (normalized.includes("archived")) {
     return "This room is archived and cannot accept expense changes.";

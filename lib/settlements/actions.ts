@@ -50,6 +50,12 @@ function friendlySettlementError(message: string) {
   if (normalized.includes("awaiting confirmation")) {
     return "This transfer already has a payment awaiting confirmation.";
   }
+  if (normalized.includes("remaining settlement amount")) {
+    return "This amount is more than what is still outstanding for this transfer.";
+  }
+  if (normalized.includes("duplicate key")) {
+    return "A payment for this transfer was just recorded. Refresh to see the latest state.";
+  }
   if (normalized.includes("nothing left to settle")) {
     return "There is nothing left to settle for this transfer.";
   }

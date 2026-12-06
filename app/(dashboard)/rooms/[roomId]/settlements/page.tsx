@@ -153,12 +153,15 @@ async function SettlementsContent({
         suggestion.toUserId,
       );
       const pendingPaise = thread?.pendingPaise ?? 0;
+      const threadLimit = thread
+        ? Math.min(suggestion.amountPaise, thread.remainingPaise)
+        : suggestion.amountPaise;
 
       return {
         ...suggestion,
         thread,
         pendingPaise,
-        availablePaise: Math.max(0, suggestion.amountPaise - pendingPaise),
+        availablePaise: Math.max(0, threadLimit - pendingPaise),
       };
     })
     .sort(

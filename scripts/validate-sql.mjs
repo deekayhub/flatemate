@@ -1514,5 +1514,113 @@ await expectError(
   "settlements cannot be inserted directly through the API",
 );
 
+// Confirmation re-checks the live balance, not the snapshot at submission
+// time. A pending payment that has become too large must fail cleanly and
+// leave both the payment and balances untouched.
+const guardRoomCreated = await as(OWNER, () =>
+  db.query(
+    "select public.create_room($1, $2, $3, $4, $5, $6) as room_id",
+    [
+      "Settlement Guard Flat",
+      "Confirm-time overpayment coverage",
+      2,
+      "Guard Cycle",
+      monthStart,
+      monthEnd,
+    ],
+  ),
+);
+const guardRoomId = guardRoomCreated.rows[0].room_id;
+const guardCycle = await db.query(
+  "select id from public.expense_cycles where room_id = $1 and status = 'active'",
+  [guardRoomId],
+);
+const guardCycleId = guardCycle.rows[0].id;
+
+const guardToken = "flatmate-settlement-invitation-token-0002";
+const guardHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [guardToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at)
+     values ($1, $2, $3, now() + interval '1 day')`,
+    [guardRoomId, guardHash.rows[0].hash, OWNER],
+  ),
+);
+await as(MEMBER, () =>
+  db.query("select public.accept_invitation($1)", [guardToken]),
+);
+
+await as(OWNER, () =>
+  db.query(
+    `select public.create_expense(
+       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+     )`,
+    [
+      guardRoomId,
+      "Shared deposit",
+      "100.00",
+      category.rows[0].id,
+      OWNER,
+      today,
+      "equal",
+      null,
+      JSON.stringify([{ user_id: OWNER }, { user_id: MEMBER }]),
+    ],
+  ),
+);
+
+const guardPayment = await submitSettlementAs(MEMBER, {
+  room: guardRoomId,
+  cycle: guardCycleId,
+  from: MEMBER,
+  to: OWNER,
+  amount: "40.00",
+});
+const guardPaymentId = guardPayment.rows[0].payment_id;
+
+// MEMBER pays for a shared purchase, reducing the outstanding debt to ₹10
+// while the ₹40 payment is still awaiting confirmation.
+await as(MEMBER, () =>
+  db.query(
+    `select public.create_expense(
+       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+     )`,
+    [
+      guardRoomId,
+      "Shared groceries",
+      "80.00",
+      category.rows[0].id,
+      MEMBER,
+      today,
+      "equal",
+      null,
+      JSON.stringify([{ user_id: OWNER }, { user_id: MEMBER }]),
+    ],
+  ),
+);
+
+await expectError(
+  confirmSettlementAs(OWNER, guardPaymentId),
+  "confirmation is rejected when the live balance no longer covers the payment",
+);
+
+const guardPaymentRow = await db.query(
+  "select status from public.settlement_payments where id = $1",
+  [guardPaymentId],
+);
+assert(
+  guardPaymentRow.rows[0].status === "submitted",
+  "a failed confirmation leaves the payment pending",
+);
+assert(
+  (await memberRemainingPaise(guardCycleId, OWNER)) === 1000 &&
+    (await memberRemainingPaise(guardCycleId, MEMBER)) === -1000,
+  "a failed confirmation does not change balances",
+);
+
 await db.close();
 console.log("\nAll database checks passed.");
