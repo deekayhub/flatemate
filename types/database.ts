@@ -329,6 +329,38 @@ export type Database = {
         Args: { p_cycle_id: string };
         Returns: string;
       };
+      create_expense: {
+        Args: {
+          p_room_id: string;
+          p_title: string;
+          p_amount: string;
+          p_category_id: string;
+          p_paid_by: string;
+          p_expense_date: string;
+          p_split_type: SplitType;
+          p_description?: string | null;
+          p_splits?: Json;
+        };
+        Returns: string;
+      };
+      update_expense: {
+        Args: {
+          p_expense_id: string;
+          p_title: string;
+          p_amount: string;
+          p_category_id: string;
+          p_paid_by: string;
+          p_expense_date: string;
+          p_split_type: SplitType;
+          p_description?: string | null;
+          p_splits?: Json;
+        };
+        Returns: string;
+      };
+      delete_expense: {
+        Args: { p_expense_id: string };
+        Returns: string;
+      };
       get_invitation_preview: {
         Args: { p_token: string };
         Returns: InvitationPreview[];

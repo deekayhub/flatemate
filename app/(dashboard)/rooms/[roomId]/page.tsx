@@ -2,6 +2,7 @@ import {
   ArrowRight,
   CalendarRange,
   Home,
+  Plus,
   ReceiptText,
   ShieldCheck,
   UserPlus,
@@ -23,7 +24,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDateRange } from "@/lib/format";
+import {
+  getCycleExpenseSummary,
+  getRecentExpenses,
+  type ExpenseWithMeta,
+} from "@/lib/expenses/dal";
+import { formatDate, formatDateRange } from "@/lib/format";
+import { formatAmount, paiseToAmount } from "@/lib/money";
 import {
   getActiveCycle,
   getRoomAccess,
@@ -53,11 +60,17 @@ async function RoomOverview({
 
   if (!isUuid(roomId)) notFound();
 
-  const [{ room, membership }, members, cycle] = await Promise.all([
-    getRoomAccess(roomId),
-    getRoomMembers(roomId),
-    getActiveCycle(roomId),
-  ]);
+  const [{ room, membership }, members, cycle, recentExpenses] =
+    await Promise.all([
+      getRoomAccess(roomId),
+      getRoomMembers(roomId),
+      getActiveCycle(roomId),
+      getRecentExpenses(roomId, 5),
+    ]);
+
+  const cycleSummary = cycle
+    ? await getCycleExpenseSummary(room.id, cycle.id)
+    : { count: 0, totalPaise: 0 };
 
   const activeMembers = members.filter((member) => member.status === "active");
   const isOwner = membership.role === "owner";
@@ -73,13 +86,21 @@ async function RoomOverview({
         }
         actions={
           <>
+            {cycle ? (
+              <Button asChild>
+                <Link href={`/rooms/${room.id}/expenses/new`}>
+                  <Plus aria-hidden />
+                  Add expense
+                </Link>
+              </Button>
+            ) : null}
             <Button asChild variant="outline">
               <Link href={`/rooms/${room.id}/cycles`}>
                 <CalendarRange aria-hidden />
                 Cycles
               </Link>
             </Button>
-            <Button asChild>
+            <Button asChild variant="outline">
               <Link href={`/rooms/${room.id}/members`}>
                 <Users aria-hidden />
                 Members
@@ -102,7 +123,9 @@ async function RoomOverview({
           value={cycle?.name ?? "No active cycle"}
           hint={
             cycle
-              ? formatDateRange(cycle.start_date, cycle.end_date)
+              ? `${formatDateRange(cycle.start_date, cycle.end_date)} · ${formatAmount(
+                  paiseToAmount(cycleSummary.totalPaise),
+                )}`
               : "Create a cycle to start tracking expenses"
           }
         />
@@ -131,18 +154,58 @@ async function RoomOverview({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Recent expenses</CardTitle>
-            <CardDescription>
-              Expenses in the current cycle will show up here.
-            </CardDescription>
+          <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+            <div className="space-y-1.5">
+              <CardTitle>Recent expenses</CardTitle>
+              <CardDescription>
+                {cycle
+                  ? `${cycleSummary.count} expense${
+                      cycleSummary.count === 1 ? "" : "s"
+                    } · ${formatAmount(
+                      paiseToAmount(cycleSummary.totalPaise),
+                    )} in ${cycle.name}`
+                  : "Expenses from every cycle show up here."}
+              </CardDescription>
+            </div>
+            <Button asChild variant="ghost" size="sm">
+              <Link href={`/rooms/${room.id}/expenses`}>
+                View all
+                <ArrowRight aria-hidden />
+              </Link>
+            </Button>
           </CardHeader>
           <CardContent>
-            <EmptyState
-              icon={ReceiptText}
-              title="No expenses yet"
-              description="Once your flatmates have joined, the room is ready for its first shared expense. Expense entry arrives in the next phase."
-            />
+            {recentExpenses.length === 0 ? (
+              <EmptyState
+                icon={ReceiptText}
+                title="No expenses yet"
+                description={
+                  cycle
+                    ? "Record the first shared expense for this cycle. It will appear here, in the expense list and in balances."
+                    : "Start the next expense cycle to record shared expenses again."
+                }
+                action={
+                  cycle ? (
+                    <Button asChild size="sm">
+                      <Link href={`/rooms/${room.id}/expenses/new`}>
+                        <Plus aria-hidden />
+                        Add your first expense
+                      </Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <ul className="divide-y divide-border">
+                {recentExpenses.map((expense) => (
+                  <RecentExpenseRow
+                    key={expense.id}
+                    expense={expense}
+                    roomId={room.id}
+                  />
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
 
@@ -246,6 +309,42 @@ function SummaryCard({
         <p className="text-xs text-muted-foreground">{hint}</p>
       </CardContent>
     </Card>
+  );
+}
+
+function RecentExpenseRow({
+  expense,
+  roomId,
+}: {
+  expense: ExpenseWithMeta;
+  roomId: string;
+}) {
+  return (
+    <li>
+      <Link
+        href={`/rooms/${roomId}/expenses/${expense.id}`}
+        className="flex items-center gap-3 py-3 transition-colors first:pt-0 last:pb-0 hover:bg-muted/30"
+      >
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <ReceiptText className="size-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{expense.title}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {expense.category?.name ?? "Uncategorised"} · Paid by{" "}
+            {expense.payer?.full_name ?? "FlatMate member"}
+          </p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-sm font-medium tabular-nums">
+            {formatAmount(expense.amount)}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {formatDate(expense.expense_date)}
+          </p>
+        </div>
+      </Link>
+    </li>
   );
 }
 

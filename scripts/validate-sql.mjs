@@ -12,6 +12,7 @@ const migrationFiles = readdirSync(migrationsDir)
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const MEMBER = "22222222-2222-4222-8222-222222222222";
 const THIRD = "33333333-3333-4333-8333-333333333333";
+const NONMEMBER = "44444444-4444-4444-8444-444444444444";
 
 function assert(condition, message) {
   if (!condition) throw new Error(`FAIL: ${message}`);
@@ -193,11 +194,20 @@ const cycleId = cycle.rows[0].id;
 
 const expense = await as(OWNER, () =>
   db.query(
-    `insert into public.expenses
-       (room_id, cycle_id, title, amount, category_id, paid_by, expense_date, created_by)
-     values ($1, $2, 'Groceries', 900.00, $3, $4, '2026-12-03', $4)
-     returning id`,
-    [roomId, cycleId, category.rows[0].id, OWNER],
+    `select public.create_expense(
+       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+     ) as id`,
+    [
+      roomId,
+      "Groceries",
+      "900.00",
+      category.rows[0].id,
+      OWNER,
+      "2026-12-03",
+      "equal",
+      null,
+      JSON.stringify([{ user_id: OWNER }]),
+    ],
   ),
 );
 const expenseId = expense.rows[0].id;
@@ -206,10 +216,20 @@ assert(Boolean(expenseId), "member can add an expense inside the active cycle");
 await expectError(
   as(OWNER, () =>
     db.query(
-      `insert into public.expenses
-         (room_id, cycle_id, title, amount, category_id, paid_by, expense_date, created_by)
-       values ($1, $2, 'Outside cycle', 10.00, $3, $4, '2027-01-10', $4)`,
-      [roomId, cycleId, category.rows[0].id, OWNER],
+      `select public.create_expense(
+         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+       )`,
+      [
+        roomId,
+        "Outside cycle",
+        "10.00",
+        category.rows[0].id,
+        OWNER,
+        "2027-01-10",
+        "equal",
+        null,
+        JSON.stringify([{ user_id: OWNER }]),
+      ],
     ),
   ),
   "expense date outside the cycle is rejected",
@@ -277,12 +297,27 @@ await expectError(
   "a closed cycle cannot be closed again",
 );
 
-const closedUpdate = await as(OWNER, () =>
-  db.query("update public.expenses set title = 'Changed' where id = $1 returning id", [
-    expenseId,
-  ]),
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      `select public.update_expense(
+         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+       )`,
+      [
+        expenseId,
+        "Changed",
+        "900.00",
+        category.rows[0].id,
+        OWNER,
+        "2026-12-03",
+        "equal",
+        null,
+        JSON.stringify([{ user_id: OWNER }]),
+      ],
+    ),
+  ),
+  "closed cycles are read-only for expenses",
 );
-assert(closedUpdate.rows.length === 0, "closed cycles are read-only for expenses");
 
 const deactivated = await as(OWNER, () =>
   db.query(
@@ -434,16 +469,575 @@ await expectError(
 
 const nextExpense = await as(OWNER, () =>
   db.query(
-    `insert into public.expenses
-       (room_id, cycle_id, title, amount, category_id, paid_by, expense_date, created_by)
-     values ($1, $2, 'January groceries', 500.00, $3, $4, '2027-01-10', $4)
-     returning id`,
-    [roomId, nextCycleId, category.rows[0].id, OWNER],
+    `select public.create_expense(
+       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+     ) as id`,
+    [
+      roomId,
+      "January groceries",
+      "500.00",
+      category.rows[0].id,
+      OWNER,
+      "2027-01-10",
+      "equal",
+      null,
+      JSON.stringify([{ user_id: OWNER }]),
+    ],
+  ),
+);
+const nextExpenseId = nextExpense.rows[0].id;
+assert(
+  Boolean(nextExpenseId),
+  "expenses can be recorded in the new active cycle",
+);
+
+// Phase 5: expense management ----------------------------------------------
+
+const paise = (value) => Math.round(Number(value) * 100);
+
+// A third flatmate joins so equal-split rounding can be exercised with three
+// participants. The room's maximum is three, so this also fills the room.
+const thirdToken = "flatmate-test-invitation-token-0003";
+const thirdHash = await db.query(
+  "select encode(sha256(convert_to($1, 'UTF8')), 'hex') as hash",
+  [thirdToken],
+);
+await as(OWNER, () =>
+  db.query(
+    `insert into public.room_invitations
+       (room_id, token_hash, created_by, expires_at)
+     values ($1, $2, $3, now() + interval '1 day')`,
+    [roomId, thirdHash.rows[0].hash, OWNER],
+  ),
+);
+const thirdJoined = await as(THIRD, () =>
+  db.query("select public.accept_invitation($1) as room_id", [thirdToken]),
+);
+assert(
+  thirdJoined.rows[0].room_id === roomId,
+  "a third flatmate can join for split coverage",
+);
+
+function createExpenseAs(
+  userId,
+  {
+    title = "Test expense",
+    amount = "90.00",
+    categoryId = category.rows[0].id,
+    paidBy = userId,
+    date = "2027-01-15",
+    splitType = "equal",
+    description = null,
+    splits = [{ user_id: userId }],
+  } = {},
+) {
+  return as(userId, () =>
+    db.query(
+      `select public.create_expense(
+         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+       ) as id`,
+      [
+        roomId,
+        title,
+        amount,
+        categoryId,
+        paidBy,
+        date,
+        splitType,
+        description,
+        JSON.stringify(splits),
+      ],
+    ),
+  );
+}
+
+function updateExpenseAs(
+  userId,
+  expenseId,
+  {
+    title = "Updated expense",
+    amount = "90.00",
+    categoryId = category.rows[0].id,
+    paidBy = userId,
+    date = "2027-01-15",
+    splitType = "equal",
+    description = null,
+    splits = [{ user_id: userId }],
+  } = {},
+) {
+  return as(userId, () =>
+    db.query(
+      `select public.update_expense(
+         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb
+       ) as room_id`,
+      [
+        expenseId,
+        title,
+        amount,
+        categoryId,
+        paidBy,
+        date,
+        splitType,
+        description,
+        JSON.stringify(splits),
+      ],
+    ),
+  );
+}
+
+async function splitRows(expenseId) {
+  const result = await db.query(
+    `select user_id, share_amount
+     from public.expense_splits
+     where expense_id = $1
+     order by user_id`,
+    [expenseId],
+  );
+
+  return result.rows;
+}
+
+// Equal splits --------------------------------------------------------------
+
+const equalExpense = await createExpenseAs(OWNER, {
+  title: "Three-way equal split",
+  amount: "100.00",
+  splitType: "equal",
+  splits: [{ user_id: MEMBER }, { user_id: OWNER }, { user_id: THIRD }],
+});
+const equalExpenseId = equalExpense.rows[0].id;
+assert(Boolean(equalExpenseId), "an equal expense can be created");
+
+const equalSplits = await splitRows(equalExpenseId);
+assert(
+  equalSplits.length === 3 &&
+    paise(equalSplits[0].share_amount) === 3334 &&
+    paise(equalSplits[1].share_amount) === 3333 &&
+    paise(equalSplits[2].share_amount) === 3333,
+  "equal splits distribute the rounding paisa by member id",
+);
+assert(
+  equalSplits.reduce((total, split) => total + paise(split.share_amount), 0) ===
+    10000,
+  "equal split shares add up to the expense amount exactly",
+);
+
+const tinyEqualExpense = await createExpenseAs(OWNER, {
+  title: "Two paise split",
+  amount: "0.02",
+  splitType: "equal",
+  splits: [{ user_id: THIRD }, { user_id: MEMBER }, { user_id: OWNER }],
+});
+const tinySplits = await splitRows(tinyEqualExpense.rows[0].id);
+assert(
+  tinySplits.reduce((total, split) => total + paise(split.share_amount), 0) ===
+    2 &&
+    tinySplits.filter((split) => paise(split.share_amount) === 1).length === 2,
+  "tiny equal splits stay exact without gaining or losing paise",
+);
+
+// Custom splits -------------------------------------------------------------
+
+const customExpense = await createExpenseAs(OWNER, {
+  title: "Custom split",
+  amount: "90.00",
+  splitType: "custom",
+  splits: [
+    { user_id: OWNER, share_amount: "30.00" },
+    { user_id: MEMBER, share_amount: "30.00" },
+    { user_id: THIRD, share_amount: "30.00" },
+  ],
+});
+const customExpenseId = customExpense.rows[0].id;
+const customSplits = await splitRows(customExpenseId);
+assert(
+  customSplits.length === 3 &&
+    customSplits.every((split) => paise(split.share_amount) === 3000),
+  "custom split shares are stored exactly as entered",
+);
+
+const customExpenseRow = await as(OWNER, () =>
+  db.query(
+    "select amount, split_type from public.expenses where id = $1",
+    [customExpenseId],
   ),
 );
 assert(
-  Boolean(nextExpense.rows[0].id),
-  "expenses can be recorded in the new active cycle",
+  paise(customExpenseRow.rows[0].amount) === 9000 &&
+    customExpenseRow.rows[0].split_type === "custom",
+  "an expense records its amount and split type",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Bad custom total",
+    amount: "90.00",
+    splitType: "custom",
+    splits: [
+      { user_id: OWNER, share_amount: "30.00" },
+      { user_id: MEMBER, share_amount: "30.00" },
+      { user_id: THIRD, share_amount: "29.99" },
+    ],
+  }),
+  "custom shares that do not add up to the amount are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Negative custom share",
+    amount: "10.00",
+    splitType: "custom",
+    splits: [
+      { user_id: OWNER, share_amount: "11.00" },
+      { user_id: MEMBER, share_amount: "-1.00" },
+    ],
+  }),
+  "negative custom shares are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Too precise custom share",
+    amount: "10.00",
+    splitType: "custom",
+    splits: [
+      { user_id: OWNER, share_amount: "5.001" },
+      { user_id: MEMBER, share_amount: "4.999" },
+    ],
+  }),
+  "custom shares with more than two decimal places are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Missing custom share",
+    amount: "10.00",
+    splitType: "custom",
+    splits: [{ user_id: OWNER, share_amount: "10.00" }, { user_id: MEMBER }],
+  }),
+  "a missing custom share is rejected",
+);
+
+// Invalid input -------------------------------------------------------------
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Zero amount",
+    amount: "0.00",
+    splits: [{ user_id: OWNER }],
+  }),
+  "zero amounts are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Negative amount",
+    amount: "-10.00",
+    splits: [{ user_id: OWNER }],
+  }),
+  "negative amounts are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Too precise amount",
+    amount: "10.001",
+    splits: [{ user_id: OWNER }],
+  }),
+  "amounts with more than two decimal places are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Too large",
+    amount: "10000000000.00",
+    splits: [{ user_id: OWNER }],
+  }),
+  "amounts beyond the supported range are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "No participants",
+    amount: "10.00",
+    splits: [],
+  }),
+  "an expense with no split participants is rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Duplicate participant",
+    amount: "10.00",
+    splits: [{ user_id: OWNER }, { user_id: OWNER }],
+  }),
+  "duplicate split participants are rejected",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Non-member participant",
+    amount: "10.00",
+    splits: [{ user_id: NONMEMBER }],
+  }),
+  "non-members cannot be split participants",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Non-member payer",
+    amount: "10.00",
+    paidBy: NONMEMBER,
+    splits: [{ user_id: OWNER }],
+  }),
+  "the payer must be an active room member",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Bad category",
+    amount: "10.00",
+    categoryId: NONMEMBER,
+    splits: [{ user_id: OWNER }],
+  }),
+  "expenses require a valid category",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "Outside January",
+    amount: "10.00",
+    date: "2026-12-15",
+    splits: [{ user_id: OWNER }],
+  }),
+  "expenses must be dated inside the active cycle",
+);
+
+await expectError(
+  createExpenseAs(NONMEMBER, {
+    title: "Non-member expense",
+    amount: "10.00",
+    splits: [{ user_id: NONMEMBER }],
+  }),
+  "non-members cannot create expenses",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      `insert into public.expenses
+         (room_id, cycle_id, title, amount, category_id, paid_by, expense_date, created_by)
+       values ($1, $2, 'Direct insert', 10.00, $3, $4, '2027-01-20', $4)`,
+      [roomId, nextCycleId, category.rows[0].id, OWNER],
+    ),
+  ),
+  "expenses cannot be inserted directly through the API",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "update public.expenses set title = 'Direct update' where id = $1",
+      [nextExpenseId],
+    ),
+  ),
+  "expenses cannot be updated directly through the API",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("delete from public.expenses where id = $1", [nextExpenseId]),
+  ),
+  "expenses cannot be deleted directly through the API",
+);
+
+const nonMemberExpenseView = await as(NONMEMBER, () =>
+  db.query("select id from public.expenses where id = $1", [equalExpenseId]),
+);
+assert(
+  nonMemberExpenseView.rows.length === 0,
+  "non-members cannot read room expenses",
+);
+
+// Updates -------------------------------------------------------------------
+
+await expectError(
+  updateExpenseAs(MEMBER, equalExpenseId, {
+    title: "Unauthorised change",
+    amount: "100.00",
+    paidBy: OWNER,
+    splits: [{ user_id: OWNER }, { user_id: MEMBER }, { user_id: THIRD }],
+  }),
+  "members who did not create or pay for an expense cannot change it",
+);
+
+const updatedExpense = await updateExpenseAs(OWNER, equalExpenseId, {
+  title: "Updated custom split",
+  amount: "60.00",
+  splitType: "custom",
+  splits: [
+    { user_id: OWNER, share_amount: "20.00" },
+    { user_id: MEMBER, share_amount: "20.00" },
+    { user_id: THIRD, share_amount: "20.00" },
+  ],
+});
+assert(
+  updatedExpense.rows[0].room_id === roomId,
+  "the creator can update an expense",
+);
+
+const updatedSplits = await splitRows(equalExpenseId);
+const updatedRow = await as(OWNER, () =>
+  db.query(
+    "select title, amount, split_type from public.expenses where id = $1",
+    [equalExpenseId],
+  ),
+);
+assert(
+  updatedRow.rows[0].title === "Updated custom split" &&
+    paise(updatedRow.rows[0].amount) === 6000 &&
+    updatedRow.rows[0].split_type === "custom" &&
+    updatedSplits.length === 3 &&
+    updatedSplits.every((split) => paise(split.share_amount) === 2000),
+  "updating an expense replaces its splits as a set",
+);
+
+await expectError(
+  updateExpenseAs(OWNER, equalExpenseId, {
+    title: "Broken update",
+    amount: "60.00",
+    splitType: "custom",
+    splits: [
+      { user_id: OWNER, share_amount: "10.00" },
+      { user_id: MEMBER, share_amount: "10.00" },
+      { user_id: THIRD, share_amount: "10.00" },
+    ],
+  }),
+  "an update whose splits do not add up is rejected",
+);
+
+const unchangedRow = await as(OWNER, () =>
+  db.query(
+    "select title, amount, split_type from public.expenses where id = $1",
+    [equalExpenseId],
+  ),
+);
+const unchangedSplits = await splitRows(equalExpenseId);
+assert(
+  unchangedRow.rows[0].title === "Updated custom split" &&
+    paise(unchangedRow.rows[0].amount) === 6000 &&
+    unchangedSplits.length === 3 &&
+    unchangedSplits.every((split) => paise(split.share_amount) === 2000),
+  "a rejected update leaves the expense and splits untouched",
+);
+
+await expectError(
+  updateExpenseAs(OWNER, equalExpenseId, {
+    title: "Outside cycle",
+    amount: "60.00",
+    date: "2027-02-01",
+    splits: [{ user_id: OWNER }],
+  }),
+  "an update cannot move an expense outside its cycle",
+);
+
+const payerCreated = await createExpenseAs(OWNER, {
+  title: "Created by owner, paid by member",
+  amount: "9.00",
+  paidBy: MEMBER,
+  splits: [{ user_id: OWNER }],
+});
+const payerExpenseId = payerCreated.rows[0].id;
+const payerUpdate = await updateExpenseAs(MEMBER, payerExpenseId, {
+  title: "Payer updated",
+  amount: "9.00",
+  paidBy: MEMBER,
+  splits: [{ user_id: OWNER }],
+});
+assert(
+  payerUpdate.rows[0].room_id === roomId,
+  "the payer can update an expense",
+);
+
+// Soft delete ---------------------------------------------------------------
+
+await expectError(
+  as(MEMBER, () =>
+    db.query("select public.delete_expense($1)", [equalExpenseId]),
+  ),
+  "members who did not create or pay for an expense cannot delete it",
+);
+
+const deleted = await as(OWNER, () =>
+  db.query("select public.delete_expense($1) as room_id", [equalExpenseId]),
+);
+assert(
+  deleted.rows[0].room_id === roomId,
+  "the creator can soft-delete an expense",
+);
+
+const deletedRow = await db.query(
+  "select deleted_at from public.expenses where id = $1",
+  [equalExpenseId],
+);
+assert(
+  deletedRow.rows.length === 1 && deletedRow.rows[0].deleted_at !== null,
+  "soft-deleted expenses keep their row and gain a deleted timestamp",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.delete_expense($1)", [equalExpenseId]),
+  ),
+  "an expense cannot be deleted twice",
+);
+
+await expectError(
+  updateExpenseAs(OWNER, equalExpenseId, {
+    title: "Edit after delete",
+    amount: "60.00",
+    splits: [{ user_id: OWNER }],
+  }),
+  "a soft-deleted expense cannot be updated",
+);
+
+// Confirmed settlements make the cycle read-only ----------------------------
+
+const settlementExpense = await createExpenseAs(OWNER, {
+  title: "Settlement-locked expense",
+  amount: "40.00",
+  splits: [{ user_id: OWNER }, { user_id: MEMBER }],
+});
+const settlementExpenseId = settlementExpense.rows[0].id;
+
+const confirmedSettlement = await db.query(
+  `insert into public.settlements
+     (room_id, cycle_id, from_user_id, to_user_id, suggested_amount, status)
+   values ($1, $2, $3, $4, 20.00, 'completed')
+   returning id`,
+  [roomId, nextCycleId, MEMBER, OWNER],
+);
+await db.query(
+  `insert into public.settlement_payments
+     (settlement_id, submitted_by, amount, status, confirmed_by, confirmed_at)
+   values ($1, $2, 20.00, 'confirmed', $3, now())`,
+  [confirmedSettlement.rows[0].id, MEMBER, OWNER],
+);
+
+await expectError(
+  updateExpenseAs(OWNER, settlementExpenseId, {
+    title: "Blocked by settlement",
+    amount: "40.00",
+    splits: [{ user_id: OWNER }, { user_id: MEMBER }],
+  }),
+  "confirmed settlements make expenses read-only",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.delete_expense($1)", [settlementExpenseId]),
+  ),
+  "confirmed settlements block expense deletion",
 );
 
 await expectError(
@@ -469,6 +1063,64 @@ assert(
   nextClosedState.rows[0].status === "closed" &&
     nextClosedState.rows[0].closed_at !== null,
   "the newly closed cycle records its closure",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.delete_expense($1)", [nextExpenseId]),
+  ),
+  "closed cycles are read-only for expense deletion",
+);
+
+await expectError(
+  createExpenseAs(OWNER, {
+    title: "After close",
+    amount: "10.00",
+    date: "2027-01-05",
+    splits: [{ user_id: OWNER }],
+  }),
+  "expenses cannot be added when no cycle is active",
+);
+
+// Soft deletion must still work after the payer leaves ----------------------
+
+const febCycle = await as(OWNER, () =>
+  db.query(
+    "select public.create_expense_cycle($1, $2, $3, $4) as cycle_id",
+    [roomId, "February 2027", "2027-02-01", "2027-02-28"],
+  ),
+);
+assert(
+  Boolean(febCycle.rows[0].cycle_id),
+  "owner can create a later cycle for delete coverage",
+);
+
+const payerLeftExpense = await createExpenseAs(OWNER, {
+  title: "Paid by a member who leaves",
+  amount: "12.00",
+  paidBy: MEMBER,
+  date: "2027-02-05",
+  splits: [{ user_id: OWNER }],
+});
+
+await as(OWNER, () =>
+  db.query(
+    `update public.room_members
+     set status = 'inactive', left_at = now()
+     where room_id = $1 and user_id = $2 and role = 'member' and status = 'active'
+     returning id`,
+    [roomId, MEMBER],
+  ),
+);
+
+const deletedAfterLeave = await as(OWNER, () =>
+  db.query("select public.delete_expense($1) as room_id", [
+    payerLeftExpense.rows[0].id,
+  ]),
+);
+assert(
+  deletedAfterLeave.rows[0].room_id === roomId,
+  "an expense can be soft-deleted after its payer leaves the room",
 );
 
 await db.close();

@@ -33,8 +33,8 @@ export default function NewRoomPage() {
           <CardHeader>
             <CardTitle>Room details</CardTitle>
             <CardDescription>
-              Everything here can be used right away. Expenses and balances
-              arrive in the next phases.
+              Everything here can be used right away. Expense tracking is ready
+              as soon as the room is created; balances arrive in a later phase.
             </CardDescription>
           </CardHeader>
           <CardContent>

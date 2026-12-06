@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getExpenseCycles } from "@/lib/cycles/dal";
+import { getCycleExpenseSummary } from "@/lib/expenses/dal";
 import {
   addDaysIsoDate,
   formatDate,
@@ -36,6 +37,7 @@ import {
   formatTimestampDate,
   todayIsoDate,
 } from "@/lib/format";
+import { formatAmount, paiseToAmount } from "@/lib/money";
 import { getRoomAccess, isUuid } from "@/lib/rooms/dal";
 
 export default function CyclesPage({
@@ -72,6 +74,10 @@ async function CyclesContent({
   const closedCycles = cycles.filter((cycle) => cycle.status === "closed");
   const isOwner = membership.role === "owner";
 
+  const cycleSummary = activeCycle
+    ? await getCycleExpenseSummary(room.id, activeCycle.id)
+    : { count: 0, totalPaise: 0 };
+
   const latestEndDate = cycles.reduce(
     (latest, cycle) => (cycle.end_date > latest ? cycle.end_date : latest),
     "",
@@ -102,8 +108,8 @@ async function CyclesContent({
         <Alert variant="success">
           <AlertTitle>Cycle created</AlertTitle>
           <AlertDescription>
-            The new cycle is active. Add its first expense once expense entry
-            is available.
+            The new cycle is active. Add its first expense from the expenses
+            page.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -150,6 +156,14 @@ async function CyclesContent({
                   value={formatDate(activeCycle.start_date)}
                 />
                 <Detail label="Ends" value={formatDate(activeCycle.end_date)} />
+                <Detail
+                  label="Expenses"
+                  value={`${cycleSummary.count} recorded`}
+                />
+                <Detail
+                  label="Total spend"
+                  value={formatAmount(paiseToAmount(cycleSummary.totalPaise))}
+                />
                 <Detail
                   label="Created"
                   value={formatTimestampDate(activeCycle.created_at)}

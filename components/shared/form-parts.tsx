@@ -45,6 +45,7 @@ function SubmitButton({
   children,
   pendingText,
   className,
+  disabled,
   ...props
 }: ComponentProps<typeof Button> & { pendingText?: string }) {
   const { pending } = useFormStatus();
@@ -53,7 +54,7 @@ function SubmitButton({
     <Button
       type="submit"
       className={cn("w-full", className)}
-      disabled={pending}
+      disabled={pending || disabled}
       {...props}
     >
       {pending ? (

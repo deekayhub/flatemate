@@ -54,8 +54,8 @@ function buildNavigation(activeRoom: RoomOption | undefined): NavItem[] {
       label: "Expenses",
       href: roomPath(id, "/expenses"),
       icon: ReceiptText,
-      ready: false,
-      phaseNote: "Coming in the expenses phase",
+      ready: hasRoom,
+      phaseNote: "Create or join a room first",
     },
     {
       label: "Balances",
