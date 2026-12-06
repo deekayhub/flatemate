@@ -60,29 +60,63 @@ Other scripts:
 npm run build   # production build
 npm run start   # run the production build
 npm run lint    # lint the codebase
+npm run test:db # apply migrations to an in-memory Postgres and test RLS
 ```
 
 ### Environment Variables
 
-Create `.env.local` in the project root:
+Copy `.env.example` to `.env.local` and add your Supabase project values:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-or-publishable-key>
+# NEXT_PUBLIC_SITE_URL=https://your-domain.example
 ```
 
 Never put a Supabase service-role/secret key in a `NEXT_PUBLIC_` variable. See [PRD §15](./docs/PRD.md#15-environment-variables) for details.
+
+### Database Setup
+
+The schema, RLS policies and security-definer functions live in `supabase/migrations/`. Apply them to a fresh Supabase project with the Supabase CLI:
+
+```bash
+npx supabase link --project-ref <project-ref>
+npx supabase db push
+```
+
+Or paste each migration file into the Supabase SQL editor in filename order. The migrations create:
+
+- profiles, rooms, memberships, invitations, cycles, expenses and settlements
+- row-level security for every private table
+- `create_room`, `accept_invitation` and `get_invitation_preview` functions
+- the default expense categories
+
+In Supabase Auth, set the Site URL to your local or production origin and add these redirect URLs:
+
+```text
+http://localhost:3000/auth/confirm
+http://localhost:3000/auth/callback
+```
+
+Replace the origin with your production domain when deploying. `npm run test:db` exercises the migrations and RLS against an in-memory Postgres instance and is a fast check before pushing.
 
 ## Project Structure
 
 ```text
 flatmate/
 ├── app/                  # Next.js App Router pages and layouts
+│   ├── (auth)/           # Login, register, password reset
+│   ├── (dashboard)/      # Protected room shell, rooms, members
+│   ├── auth/             # Supabase confirm/callback route handlers
+│   └── invite/[token]/   # Public invitation preview and acceptance
+├── components/           # UI primitives, auth, layout and room components
+├── lib/                  # Supabase clients, auth/room actions and data access
 ├── docs/
 │   ├── PRD.md            # Product requirements
 │   └── DESIGN.md         # Design system and UI/UX guidelines
-├── public/               # Static assets
-├── supabase/             # Migrations, seed data, local config (planned)
+├── supabase/migrations/  # Database schema, RLS and functions
+├── scripts/              # Database validation script
+├── types/database.ts     # Typed Supabase schema
 └── README.md
 ```
 
