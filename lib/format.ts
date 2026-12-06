@@ -25,6 +25,12 @@ const isoDateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: DISPLAY_TIME_ZONE,
 });
 
+const monthYearFormatter = new Intl.DateTimeFormat("en-IN", {
+  month: "long",
+  year: "numeric",
+  timeZone: DISPLAY_TIME_ZONE,
+});
+
 /** Formats a `YYYY-MM-DD` date without timezone drift. */
 export function formatDate(value: string) {
   const date = new Date(`${value}T00:00:00Z`);
@@ -50,6 +56,14 @@ export function formatTimestampDate(value: string) {
 
 export function formatDateRange(start: string, end: string) {
   return `${formatDate(start)} – ${formatDate(end)}`;
+}
+
+/** Month and year for suggesting a cycle name, e.g. "January 2027". */
+export function formatMonthYear(value: string) {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+
+  return monthYearFormatter.format(date);
 }
 
 /** Today's date as `YYYY-MM-DD` for `<input type="date">` defaults. */

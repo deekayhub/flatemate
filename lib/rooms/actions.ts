@@ -5,6 +5,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getCurrentUser } from "@/lib/auth/dal";
+import {
+  isMissingSchema,
+  NOT_CONFIGURED_MESSAGE,
+  SCHEMA_NOT_READY_MESSAGE,
+  toFieldErrors,
+} from "@/lib/action-state";
 import { getBaseUrl } from "@/lib/site";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -16,34 +22,11 @@ import {
 } from "@/lib/validations/room";
 import type { RoomActionState } from "@/lib/rooms/types";
 
-const NOT_CONFIGURED =
-  "Supabase is not connected yet. Add your project keys to .env.local, then restart the dev server.";
-
-const SCHEMA_NOT_READY =
-  "The database schema is not set up yet. Apply the migrations in supabase/migrations, then try again.";
-
-function isMissingSchema(message: string) {
-  return /could not find the function|does not exist|schema cache/i.test(message);
-}
-
-function fieldErrors(
-  issues: { path: PropertyKey[]; message: string }[],
-): RoomActionState["fieldErrors"] {
-  const errors: Record<string, string[]> = {};
-
-  for (const issue of issues) {
-    const key = String(issue.path[0] ?? "form");
-    errors[key] = [...(errors[key] ?? []), issue.message];
-  }
-
-  return errors;
-}
-
 function friendlyRoomError(message: string) {
   const normalized = message.toLowerCase();
 
   if (isMissingSchema(message)) {
-    return SCHEMA_NOT_READY;
+    return SCHEMA_NOT_READY_MESSAGE;
   }
   if (normalized.includes("not authenticated")) {
     return "Your session expired. Sign in again and retry.";
@@ -65,7 +48,7 @@ function friendlyInvitationError(message: string) {
   const normalized = message.toLowerCase();
 
   if (isMissingSchema(message)) {
-    return SCHEMA_NOT_READY;
+    return SCHEMA_NOT_READY_MESSAGE;
   }
   if (normalized.includes("expired")) {
     return "This invitation has expired. Ask the room owner for a new link.";
@@ -88,7 +71,7 @@ export async function createRoom(
   formData: FormData,
 ): Promise<RoomActionState> {
   if (!isSupabaseConfigured()) {
-    return { status: "error", message: NOT_CONFIGURED };
+    return { status: "error", message: NOT_CONFIGURED_MESSAGE };
   }
 
   const parsed = createRoomSchema.safeParse({
@@ -104,7 +87,7 @@ export async function createRoom(
     return {
       status: "error",
       message: "Check the highlighted fields.",
-      fieldErrors: fieldErrors(parsed.error.issues),
+      fieldErrors: toFieldErrors(parsed.error.issues),
     };
   }
 
@@ -135,7 +118,7 @@ export async function createInvitation(
   formData: FormData,
 ): Promise<RoomActionState> {
   if (!isSupabaseConfigured()) {
-    return { status: "error", message: NOT_CONFIGURED };
+    return { status: "error", message: NOT_CONFIGURED_MESSAGE };
   }
 
   const parsedRoom = roomIdSchema.safeParse(formData.get("roomId"));
@@ -184,7 +167,7 @@ export async function createInvitation(
     return {
       status: "error",
       message: isMissingSchema(error?.message ?? "")
-        ? SCHEMA_NOT_READY
+        ? SCHEMA_NOT_READY_MESSAGE
         : "Could not create an invitation. Try again.",
     };
   }
@@ -208,7 +191,7 @@ export async function revokeInvitation(
   formData: FormData,
 ): Promise<RoomActionState> {
   if (!isSupabaseConfigured()) {
-    return { status: "error", message: NOT_CONFIGURED };
+    return { status: "error", message: NOT_CONFIGURED_MESSAGE };
   }
 
   const parsedInvitation = invitationIdSchema.safeParse(
@@ -247,7 +230,7 @@ export async function deactivateMember(
   formData: FormData,
 ): Promise<RoomActionState> {
   if (!isSupabaseConfigured()) {
-    return { status: "error", message: NOT_CONFIGURED };
+    return { status: "error", message: NOT_CONFIGURED_MESSAGE };
   }
 
   const parsedRoom = roomIdSchema.safeParse(formData.get("roomId"));
@@ -291,7 +274,7 @@ export async function acceptInvitation(
   formData: FormData,
 ): Promise<RoomActionState> {
   if (!isSupabaseConfigured()) {
-    return { status: "error", message: NOT_CONFIGURED };
+    return { status: "error", message: NOT_CONFIGURED_MESSAGE };
   }
 
   const token = formData.get("token");

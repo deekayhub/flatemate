@@ -316,6 +316,19 @@ export type Database = {
         Args: { p_token: string };
         Returns: string;
       };
+      create_expense_cycle: {
+        Args: {
+          p_room_id: string;
+          p_name: string;
+          p_start_date: string;
+          p_end_date: string;
+        };
+        Returns: string;
+      };
+      close_expense_cycle: {
+        Args: { p_cycle_id: string };
+        Returns: string;
+      };
       get_invitation_preview: {
         Args: { p_token: string };
         Returns: InvitationPreview[];

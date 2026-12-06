@@ -230,12 +230,53 @@ const memberExpenses = await as(MEMBER, () =>
 );
 assert(memberExpenses.rows.length === 1, "room members can read expenses");
 
-await as(OWNER, () =>
-  db.query(
-    "update public.expense_cycles set status = 'closed', closed_at = now() where id = $1",
-    [cycleId],
-  ),
+const pendingSettlement = await db.query(
+  `insert into public.settlements
+     (room_id, cycle_id, from_user_id, to_user_id, suggested_amount)
+   values ($1, $2, $3, $4, 100.00)
+   returning id`,
+  [roomId, cycleId, MEMBER, OWNER],
 );
+await db.query(
+  `insert into public.settlement_payments (settlement_id, submitted_by, amount)
+   values ($1, $2, 100.00)`,
+  [pendingSettlement.rows[0].id, MEMBER],
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.close_expense_cycle($1)", [cycleId]),
+  ),
+  "a cycle with a submitted settlement payment cannot be closed",
+);
+
+await db.query(
+  "update public.settlement_payments set status = 'rejected' where settlement_id = $1",
+  [pendingSettlement.rows[0].id],
+);
+
+const closedCycle = await as(OWNER, () =>
+  db.query("select public.close_expense_cycle($1) as room_id", [cycleId]),
+);
+assert(closedCycle.rows[0].room_id === roomId, "owner can close the active cycle");
+
+const closedState = await db.query(
+  "select status, closed_at from public.expense_cycles where id = $1",
+  [cycleId],
+);
+assert(
+  closedState.rows[0].status === "closed" &&
+    closedState.rows[0].closed_at !== null,
+  "closing a cycle writes its status and closed timestamp",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query("select public.close_expense_cycle($1)", [cycleId]),
+  ),
+  "a closed cycle cannot be closed again",
+);
+
 const closedUpdate = await as(OWNER, () =>
   db.query("update public.expenses set title = 'Changed' where id = $1 returning id", [
     expenseId,
@@ -307,6 +348,128 @@ const rejoinedView = await as(MEMBER, () =>
   db.query("select id from public.rooms where id = $1", [roomId]),
 );
 assert(rejoinedView.rows.length === 1, "rejoined member regains room access");
+
+// Phase 4: expense cycle management ---------------------------------------
+
+await expectError(
+  as(MEMBER, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "January 2027", "2027-01-01", "2027-01-31"],
+    ),
+  ),
+  "non-owners cannot create a cycle",
+);
+
+await expectError(
+  as(THIRD, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "January 2027", "2027-01-01", "2027-01-31"],
+    ),
+  ),
+  "non-members cannot create a cycle",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "   ", "2027-01-01", "2027-01-31"],
+    ),
+  ),
+  "an empty cycle name is rejected",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "Backwards", "2027-02-01", "2027-01-01"],
+    ),
+  ),
+  "a cycle cannot end before it starts",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "Overlap", "2026-12-20", "2027-01-10"],
+    ),
+  ),
+  "cycle dates cannot overlap a previous cycle",
+);
+
+const nextCycleResult = await as(OWNER, () =>
+  db.query(
+    "select public.create_expense_cycle($1, $2, $3, $4) as cycle_id",
+    [roomId, "January 2027", "2027-01-01", "2027-01-31"],
+  ),
+);
+const nextCycleId = nextCycleResult.rows[0].cycle_id;
+assert(
+  Boolean(nextCycleId),
+  "owner can create the next cycle after closing the current one",
+);
+
+const nextCycleState = await db.query(
+  "select status from public.expense_cycles where id = $1",
+  [nextCycleId],
+);
+assert(
+  nextCycleState.rows[0].status === "active",
+  "the new cycle starts active",
+);
+
+await expectError(
+  as(OWNER, () =>
+    db.query(
+      "select public.create_expense_cycle($1, $2, $3, $4)",
+      [roomId, "February 2027", "2027-02-01", "2027-02-28"],
+    ),
+  ),
+  "only one active cycle is allowed per room",
+);
+
+const nextExpense = await as(OWNER, () =>
+  db.query(
+    `insert into public.expenses
+       (room_id, cycle_id, title, amount, category_id, paid_by, expense_date, created_by)
+     values ($1, $2, 'January groceries', 500.00, $3, $4, '2027-01-10', $4)
+     returning id`,
+    [roomId, nextCycleId, category.rows[0].id, OWNER],
+  ),
+);
+assert(
+  Boolean(nextExpense.rows[0].id),
+  "expenses can be recorded in the new active cycle",
+);
+
+await expectError(
+  as(MEMBER, () =>
+    db.query("select public.close_expense_cycle($1)", [nextCycleId]),
+  ),
+  "non-owners cannot close a cycle",
+);
+
+const nextClosed = await as(OWNER, () =>
+  db.query("select public.close_expense_cycle($1) as room_id", [nextCycleId]),
+);
+assert(
+  nextClosed.rows[0].room_id === roomId,
+  "owner can close the newly created cycle",
+);
+
+const nextClosedState = await db.query(
+  "select status, closed_at from public.expense_cycles where id = $1",
+  [nextCycleId],
+);
+assert(
+  nextClosedState.rows[0].status === "closed" &&
+    nextClosedState.rows[0].closed_at !== null,
+  "the newly closed cycle records its closure",
+);
 
 await db.close();
 console.log("\nAll database checks passed.");

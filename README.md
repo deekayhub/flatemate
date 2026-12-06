@@ -88,7 +88,7 @@ Or paste each migration file into the Supabase SQL editor in filename order. The
 
 - profiles, rooms, memberships, invitations, cycles, expenses and settlements
 - row-level security for every private table
-- `create_room`, `accept_invitation` and `get_invitation_preview` functions
+- `create_room`, `accept_invitation`, `get_invitation_preview`, `create_expense_cycle` and `close_expense_cycle` functions
 - the default expense categories
 
 In Supabase Auth, set the Site URL to your local or production origin and add these redirect URLs:
@@ -106,7 +106,7 @@ Replace the origin with your production domain when deploying. `npm run test:db`
 flatmate/
 ├── app/                  # Next.js App Router pages and layouts
 │   ├── (auth)/           # Login, register, password reset
-│   ├── (dashboard)/      # Protected room shell, rooms, members
+│   ├── (dashboard)/      # Protected room shell, rooms, cycles, members
 │   ├── auth/             # Supabase confirm/callback route handlers
 │   └── invite/[token]/   # Public invitation preview and acceptance
 ├── components/           # UI primitives, auth, layout and room components

@@ -72,12 +72,20 @@ async function RoomOverview({
           "Your shared flat. Invite flatmates, then start tracking expenses."
         }
         actions={
-          <Button asChild>
-            <Link href={`/rooms/${room.id}/members`}>
-              <Users aria-hidden />
-              Members
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link href={`/rooms/${room.id}/cycles`}>
+                <CalendarRange aria-hidden />
+                Cycles
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link href={`/rooms/${room.id}/members`}>
+                <Users aria-hidden />
+                Members
+              </Link>
+            </Button>
+          </>
         }
       />
 

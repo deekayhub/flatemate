@@ -82,8 +82,8 @@ function buildNavigation(activeRoom: RoomOption | undefined): NavItem[] {
       label: "Cycles",
       href: roomPath(id, "/cycles"),
       icon: CalendarRange,
-      ready: false,
-      phaseNote: "Coming in the cycles phase",
+      ready: hasRoom,
+      phaseNote: "Create or join a room first",
     },
   ];
 }
@@ -109,6 +109,7 @@ function AppShell({
     : rooms[0];
 
   const navigation = buildNavigation(activeRoom);
+  const hasUnavailableItems = navigation.some((item) => !item.ready);
 
   function isActive(item: NavItem) {
     if (!item.ready) return false;
@@ -266,9 +267,11 @@ function AppShell({
                     {item.label}
                   </Link>
                 ))}
-              <span className="ml-auto shrink-0 pr-1 text-[11px] text-muted-foreground">
-                More soon
-              </span>
+              {hasUnavailableItems ? (
+                <span className="ml-auto shrink-0 pr-1 text-[11px] text-muted-foreground">
+                  More soon
+                </span>
+              ) : null}
             </nav>
           </div>
         ) : null}
