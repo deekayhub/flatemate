@@ -31,6 +31,12 @@ const monthYearFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: DISPLAY_TIME_ZONE,
 });
 
+const shortDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: DISPLAY_TIME_ZONE,
+});
+
 /** Formats a `YYYY-MM-DD` date without timezone drift. */
 export function formatDate(value: string) {
   const date = new Date(`${value}T00:00:00Z`);
@@ -56,6 +62,14 @@ export function formatTimestampDate(value: string) {
 
 export function formatDateRange(start: string, end: string) {
   return `${formatDate(start)} – ${formatDate(end)}`;
+}
+
+/** Compact `6 Dec` date for chart axes. */
+export function formatShortDate(value: string) {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+
+  return shortDateFormatter.format(date);
 }
 
 /** Month and year for suggesting a cycle name, e.g. "January 2027". */
