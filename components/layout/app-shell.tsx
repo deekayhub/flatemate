@@ -3,7 +3,6 @@
 import {
   CalendarRange,
   LayoutDashboard,
-  LogOut,
   ReceiptText,
   Scale,
   Users,
@@ -14,11 +13,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { UserMenu } from "@/components/layout/user-menu";
 import { Logo } from "@/components/shared/logo";
 import { RoomSwitcher, type RoomOption } from "@/components/rooms/room-switcher";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { signOut } from "@/lib/auth/actions";
 import { cn, getInitials } from "@/lib/utils";
 
 type ShellUser = {
@@ -170,7 +168,7 @@ function AppShell({
           )}
         </nav>
 
-        <div className="space-y-2 border-t border-border p-3">
+        <div className="border-t border-border p-3">
           <div className="flex items-center gap-2.5 px-1.5 py-1">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-success">
               {getInitials(user.name)}
@@ -182,18 +180,6 @@ function AppShell({
               </p>
             </div>
           </div>
-
-          <form action={signOut}>
-            <Button
-              type="submit"
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start text-muted-foreground"
-            >
-              <LogOut aria-hidden />
-              Sign out
-            </Button>
-          </form>
         </div>
       </aside>
 
@@ -224,22 +210,7 @@ function AppShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            <span className="hidden text-sm text-muted-foreground sm:inline">
-              {user.name}
-            </span>
-            <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-success">
-              {getInitials(user.name)}
-            </span>
-            <form action={signOut} className="lg:hidden">
-              <Button
-                type="submit"
-                variant="ghost"
-                size="icon"
-                aria-label="Sign out"
-              >
-                <LogOut aria-hidden />
-              </Button>
-            </form>
+            <UserMenu user={user} />
           </div>
         </header>
 
