@@ -1,8 +1,10 @@
 "use client";
 
-import { ChevronDown, LogOut } from "lucide-react";
+import { ChevronDown, LogOut, Settings } from "lucide-react";
+import Link from "next/link";
 import { useRef } from "react";
 
+import { UserAvatar } from "@/components/shared/user-avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,12 +14,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "@/lib/auth/actions";
-import { getInitials } from "@/lib/utils";
 
 type UserMenuProps = {
   user: {
     name: string;
     email: string;
+    avatarUrl?: string | null;
   };
 };
 
@@ -38,9 +40,7 @@ export function UserMenu({ user }: UserMenuProps) {
             <span className="hidden max-w-32 truncate text-sm text-muted-foreground sm:inline">
               {user.name}
             </span>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-success">
-              {getInitials(user.name)}
-            </span>
+            <UserAvatar name={user.name} avatarUrl={user.avatarUrl} />
             <ChevronDown
               className="size-3.5 shrink-0 text-muted-foreground"
               aria-hidden
@@ -59,6 +59,13 @@ export function UserMenu({ user }: UserMenuProps) {
           </DropdownMenuLabel>
 
           <DropdownMenuSeparator />
+
+          <DropdownMenuItem asChild>
+            <Link href="/settings/profile" className="cursor-pointer">
+              <Settings className="size-4" aria-hidden />
+              Settings
+            </Link>
+          </DropdownMenuItem>
 
           <DropdownMenuItem
             variant="destructive"

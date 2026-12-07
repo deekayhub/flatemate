@@ -5,7 +5,7 @@ const email = z
   .trim()
   .toLowerCase();
 
-const password = z
+export const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters.")
   .max(72, "Password must be 72 characters or fewer.")
@@ -25,7 +25,7 @@ export const registerSchema = z
       .min(2, "Enter your name.")
       .max(80, "Name must be 80 characters or fewer."),
     email,
-    password,
+    password: passwordSchema,
     confirmPassword: z.string().min(1, "Confirm your password."),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -39,7 +39,7 @@ export const forgotPasswordSchema = z.object({
 
 export const resetPasswordSchema = z
   .object({
-    password,
+    password: passwordSchema,
     confirmPassword: z.string().min(1, "Confirm your new password."),
   })
   .refine((data) => data.password === data.confirmPassword, {

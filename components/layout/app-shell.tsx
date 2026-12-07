@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   ReceiptText,
   Scale,
+  Settings,
   Users,
   Wallet,
   type LucideIcon,
@@ -16,6 +17,7 @@ import type { ReactNode } from "react";
 
 import { UserMenu } from "@/components/layout/user-menu";
 import { Logo } from "@/components/shared/logo";
+import { UserAvatar } from "@/components/shared/user-avatar";
 import { RoomSwitcher, type RoomOption } from "@/components/rooms/room-switcher";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -24,11 +26,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn, getInitials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 type ShellUser = {
   name: string;
   email: string;
+  avatarUrl?: string | null;
 };
 
 type NavItem = {
@@ -95,6 +98,14 @@ function buildNavigation(activeRoom: RoomOption | undefined): NavItem[] {
       icon: CalendarRange,
       ready: hasRoom,
       phaseNote: "Create or join a room first",
+      mobile: "more",
+    },
+    {
+      label: "Settings",
+      href: "/settings/profile",
+      icon: Settings,
+      ready: true,
+      phaseNote: "Manage your account",
       mobile: "more",
     },
   ];
@@ -187,9 +198,7 @@ function AppShell({
 
         <div className="border-t border-border p-3">
           <div className="flex items-center gap-2.5 px-1.5 py-1">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-success">
-              {getInitials(user.name)}
-            </span>
+            <UserAvatar name={user.name} avatarUrl={user.avatarUrl} />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{user.name}</p>
               <p className="truncate text-xs text-muted-foreground">
