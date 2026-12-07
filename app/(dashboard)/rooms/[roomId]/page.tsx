@@ -16,6 +16,10 @@ import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 
 import { RoomRealtime } from "@/components/dashboard/room-realtime";
+import {
+  CategoryDonutChart,
+  SpendingTrendChart,
+} from "@/components/dashboard/expense-charts";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -40,11 +44,7 @@ import {
   getRecentExpenses,
   type ExpenseWithMeta,
 } from "@/lib/expenses/dal";
-import {
-  formatDate,
-  formatDateRange,
-  formatShortDate,
-} from "@/lib/format";
+import { formatDate, formatDateRange } from "@/lib/format";
 import { formatAmount, paiseToAmount } from "@/lib/money";
 import {
   getActiveCycle,
@@ -467,17 +467,12 @@ function CategoryBreakdownCard({
   items: CategoryBreakdownItem[];
   totalPaise: number;
 }) {
-  const maxPaise = items.reduce(
-    (max, item) => Math.max(max, item.totalPaise),
-    0,
-  );
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Scale className="size-4 text-muted-foreground" aria-hidden />
-          Category breakdown
+          Spending by category
         </CardTitle>
         <CardDescription>Where this cycle&apos;s money went.</CardDescription>
       </CardHeader>
@@ -487,42 +482,7 @@ function CategoryBreakdownCard({
             Category totals appear after the first expense.
           </p>
         ) : (
-          <ul className="space-y-3">
-            {items.map((item) => {
-              const percent = Math.round((item.totalPaise / totalPaise) * 100);
-              const width =
-                maxPaise > 0
-                  ? Math.max(2, Math.round((item.totalPaise / maxPaise) * 100))
-                  : 0;
-
-              return (
-                <li key={item.categoryId ?? item.name}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-sm font-medium">
-                      {item.name}
-                    </span>
-                    <span className="shrink-0 text-sm tabular-nums">
-                      {formatAmount(paiseToAmount(item.totalPaise))}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <div
-                      className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
-                      aria-hidden
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${width}%` }}
-                      />
-                    </div>
-                    <span className="w-9 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-                      {percent}%
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <CategoryDonutChart items={items} totalPaise={totalPaise} />
         )}
       </CardContent>
     </Card>
@@ -530,53 +490,42 @@ function CategoryBreakdownCard({
 }
 
 function ExpenseTrendCard({ points }: { points: ExpenseTrendPoint[] }) {
-  // One spending day is a data point, not a trend.
-  if (points.length < 2) return null;
+  if (points.length === 0) return null;
 
-  const maxPaise = points.reduce(
-    (max, point) => Math.max(max, point.totalPaise),
-    0,
+  const total = points.reduce((sum, point) => sum + point.totalPaise, 0);
+  const peak = points.reduce((max, point) =>
+    point.totalPaise > max.totalPaise ? point : max,
   );
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <TrendingUp className="size-4 text-muted-foreground" aria-hidden />
-          Spending trend
-        </CardTitle>
-        <CardDescription>Daily totals for days with expenses.</CardDescription>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle className="flex items-center gap-2">
+            <TrendingUp className="size-4 text-muted-foreground" aria-hidden />
+            Spending trend
+          </CardTitle>
+          <CardDescription>
+            Daily totals for days with expenses in this cycle.
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            Total{" "}
+            <span className="font-medium text-foreground tabular-nums">
+              {formatAmount(paiseToAmount(total))}
+            </span>
+          </span>
+          <span>
+            Peak day{" "}
+            <span className="font-medium text-foreground tabular-nums">
+              {formatAmount(paiseToAmount(peak.totalPaise))}
+            </span>
+          </span>
+        </div>
       </CardHeader>
       <CardContent>
-        <ul className="flex items-end gap-2 overflow-x-auto pb-1">
-          {points.map((point) => {
-            const height =
-              maxPaise > 0
-                ? Math.max(6, Math.round((point.totalPaise / maxPaise) * 150))
-                : 6;
-            const amount = formatAmount(paiseToAmount(point.totalPaise));
-
-            return (
-              <li
-                key={point.date}
-                className="flex min-w-8 flex-1 flex-col items-center justify-end gap-1.5"
-              >
-                <div
-                  className="w-full max-w-12 rounded-t-md bg-primary/80"
-                  style={{ height }}
-                  title={`${formatDate(point.date)}: ${amount}`}
-                  aria-hidden
-                />
-                <span className="whitespace-nowrap text-[10px] text-muted-foreground">
-                  {formatShortDate(point.date)}
-                </span>
-                <span className="sr-only">
-                  {formatDate(point.date)}: {amount}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <SpendingTrendChart points={points} />
       </CardContent>
     </Card>
   );
