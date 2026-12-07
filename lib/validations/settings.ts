@@ -2,29 +2,12 @@ import { z } from "zod";
 
 import { passwordSchema } from "@/lib/validations/auth";
 
-function isHttpUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 export const profileSchema = z.object({
   fullName: z
     .string()
     .trim()
     .min(2, "Enter your name.")
     .max(80, "Name must be 80 characters or fewer."),
-  avatarUrl: z
-    .string()
-    .trim()
-    .max(2048, "Avatar URL must be 2048 characters or fewer.")
-    .refine(
-      (value) => value === "" || isHttpUrl(value),
-      "Enter a full http:// or https:// image URL.",
-    ),
 });
 
 export const changePasswordSchema = z

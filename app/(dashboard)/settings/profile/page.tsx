@@ -9,6 +9,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { AvatarUploader } from "@/components/settings/avatar-uploader";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { ThemePreference } from "@/components/settings/theme-preference";
@@ -21,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { signOut } from "@/lib/auth/actions";
 import { getCurrentProfile } from "@/lib/settings/dal";
@@ -64,10 +66,14 @@ async function SettingsContent() {
                 Update the name and photo your flatmates see across rooms.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-6">
+              <AvatarUploader
+                name={current.profile.full_name}
+                avatarUrl={current.profile.avatar_url}
+              />
+              <Separator />
               <ProfileForm
                 initialName={current.profile.full_name}
-                initialAvatarUrl={current.profile.avatar_url}
                 email={current.user.email}
               />
             </CardContent>
