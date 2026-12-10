@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/register",
   "/forgot-password",
+  "/reset-password",
   "/auth/callback",
   "/auth/confirm",
 ];
